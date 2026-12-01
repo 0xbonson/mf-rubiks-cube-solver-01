@@ -34,13 +34,40 @@ function simplify(moves: number[]): number[] {
   return out;
 }
 
-const PER_CUBE_NODES = 150_000_000;
+function inverseCube(c: Cube): Cube {
+  const inv = new Cube();
+  for (let i = 0; i < 8; i++) { const p = c.cp[i]; inv.cp[p] = i; inv.co[p] = (3 - c.co[i]) % 3; }
+  for (let i = 0; i < 12; i++) { const p = c.ep[i]; inv.ep[p] = i; inv.eo[p] = c.eo[i]; }
+  return inv;
+}
+function invMove(m: number): number {
+  const face = (m / 3) | 0;
+  const p = m % 3;
+  const np = p === 0 ? 2 : p === 2 ? 0 : 1;
+  return face * 3 + np;
+}
+function invertSolution(moves: number[]): number[] {
+  const out = moves.slice().reverse().map(invMove);
+  return out;
+}
 
 for (const id of readdirSync(I).sort()) {
   const cube = Cube.fromFacelets(readFileSync(join(I, id, 'cube.txt'), 'utf8').trim());
   if (cube === null) throw new Error(`${id}/cube.txt names no cube`);
-  const { moves } = solve(cube, { maxLength: 22, nodeBudget: PER_CUBE_NODES, first: false });
+  const { moves } = solve(cube, { maxLength: 22, nodeBudget: 150_000_000, first: false });
   let sol = moves ?? [];
+  // Try the inverse direction for a possibly shorter answer.
+  if (sol.length >= 17) {
+    const invBudget = sol.length >= 19 ? 300_000_000 : 150_000_000;
+    const invCube = inverseCube(cube);
+    const r2 = solve(invCube, { maxLength: 22, nodeBudget: invBudget, first: false });
+    if (r2.moves) {
+      const candInv = invertSolution(r2.moves);
+      const ctest = cube.clone();
+      ctest.apply(candInv);
+      if (ctest.isSolved() && candInv.length < sol.length) sol = candInv;
+    }
+  }
   const cand = simplify(sol);
   const c2 = cube.clone();
   c2.apply(cand);
