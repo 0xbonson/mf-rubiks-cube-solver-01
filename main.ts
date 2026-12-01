@@ -8,7 +8,6 @@ const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
 initTables();
 
-// Peephole reduction of adjacent moves on the same face.
 function simplify(moves: number[]): number[] {
   const out = moves.slice();
   let changed = true;
@@ -47,31 +46,54 @@ function invMove(m: number): number {
   return face * 3 + np;
 }
 function invertSolution(moves: number[]): number[] {
-  const out = moves.slice().reverse().map(invMove);
-  return out;
+  return moves.slice().reverse().map(invMove);
 }
 
-for (const id of readdirSync(I).sort()) {
+// One wall for the whole set of ten cubes (the rules allow a single 60s wall
+// for all ten). The node budget is one pool, spent across the set, not per cube:
+// divide it over the instances still to come and keep a small reserve for the
+// last ones, so the first cubes cannot eat the time the last cubes need.
+const WALL_NODE_BUDGET = 1_500_000_000;
+const WALL_RESERVE = 30_000_000;
+let remainingNodes = WALL_NODE_BUDGET;
+
+const ids = readdirSync(I).sort();
+
+for (let idx = 0; idx < ids.length; idx++) {
+  const id = ids[idx];
+  const left = ids.length - idx;
+  const perCube = Math.max(50_000_000, Math.floor((remainingNodes - WALL_RESERVE) / left));
   const cube = Cube.fromFacelets(readFileSync(join(I, id, 'cube.txt'), 'utf8').trim());
   if (cube === null) throw new Error(`${id}/cube.txt names no cube`);
-  const { moves } = solve(cube, { maxLength: 22, nodeBudget: 150_000_000, first: false });
-  let sol = moves ?? [];
-  // Try the inverse direction for a possibly shorter answer.
-  if (sol.length >= 17) {
-    const invBudget = sol.length >= 19 ? 300_000_000 : 150_000_000;
-    const invCube = inverseCube(cube);
-    const r2 = solve(invCube, { maxLength: 22, nodeBudget: invBudget, first: false });
-    if (r2.moves) {
-      const candInv = invertSolution(r2.moves);
-      const ctest = cube.clone();
-      ctest.apply(candInv);
-      if (ctest.isSolved() && candInv.length < sol.length) sol = candInv;
+
+  const r1 = solve(cube, { maxLength: 22, nodeBudget: perCube, first: false });
+  remainingNodes -= r1.nodes;
+  let sol = r1.moves ?? [];
+
+  // The inverse search pays off only when the first answer came out long.
+  if (sol.length >= 18 && remainingNodes > WALL_RESERVE) {
+    const invBudget = Math.min(
+      sol.length >= 20 ? Math.floor(remainingNodes / 2) : Math.floor(remainingNodes / 3),
+      remainingNodes - WALL_RESERVE
+    );
+    if (invBudget >= 25_000_000) {
+      const invCube = inverseCube(cube);
+      const r2 = solve(invCube, { maxLength: 22, nodeBudget: invBudget, first: false });
+      remainingNodes -= r2.nodes;
+      if (r2.moves) {
+        const candInv = invertSolution(r2.moves);
+        const ctest = cube.clone();
+        ctest.apply(candInv);
+        if (ctest.isSolved() && candInv.length < sol.length) sol = candInv;
+      }
     }
   }
+
   const cand = simplify(sol);
   const c2 = cube.clone();
   c2.apply(cand);
   if (c2.isSolved() && cand.length <= sol.length) sol = cand;
+
   mkdirSync(join(O, id), { recursive: true });
   writeFileSync(join(O, id, 'solution.txt'), sol.map(moveName).join(' ') + '\n');
 }
