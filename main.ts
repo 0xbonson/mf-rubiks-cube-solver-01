@@ -62,7 +62,7 @@ const ids = readdirSync(I).sort();
 for (let idx = 0; idx < ids.length; idx++) {
   const id = ids[idx];
   const left = ids.length - idx;
-  const perCube = Math.max(50_000_000, Math.floor((remainingNodes - WALL_RESERVE) / left));
+  const perCube = Math.max(200_000_000, Math.floor((remainingNodes - WALL_RESERVE) / left));
   const cube = Cube.fromFacelets(readFileSync(join(I, id, 'cube.txt'), 'utf8').trim());
   if (cube === null) throw new Error(`${id}/cube.txt names no cube`);
 
